@@ -5,6 +5,8 @@
 
 Retrouve dans **Jellyfin → Collections → Films à la télé ce soir** les films de ta médiathèque qui passent à la télévision pendant la soirée.
 
+Depuis la version 1.5.0, tu peux aussi [inclure les épisodes de séries dans cette collection](#ajouter-les-épisodes-de-séries).
+
 L'extension compare le programme TV à ta médiathèque et actualise une collection Jellyfin. Sur Android TV, tu retrouves les affiches, les fiches et la lecture de tes propres fichiers, à l'heure qui te convient.
 
 Elle tourne dans un conteneur Docker supplémentaire sur le NAS et utilise l'API de Jellyfin. La page est celle d'une collection : elle n'ajoute pas d'onglet ou de rangée personnalisée à l'accueil de l'application TV. Les chaînes et horaires sont disponibles dans les journaux et le rapport de l'extension, pas sur les affiches.
@@ -21,6 +23,33 @@ Elle tourne dans un conteneur Docker supplémentaire sur le NAS et utilise l'API
 - Reconnaissance des variantes de titres et des noms de fichiers ; titres très proches acceptés avec une année identique et des contrôles de suites et d'homonymes.
 - Films également détectés avec un genre seul (« Comédie », « Drame », « Western »…). Sans année ni identifiant, ces nouveaux candidats passent par une vérification d'identité via les métadonnées de Jellyfin avant ajout.
 - Images Docker pour **Linux AMD64 et ARM64**, construites automatiquement après réussite des tests.
+
+## Ajouter les épisodes de séries
+
+Ajoute les deux lignes suivantes dans le bloc `environment` du service existant, puis recrée le conteneur avec une image 1.5.0 ou ultérieure.
+
+```yaml
+INCLUDE_SERIES: "true"
+INCLUDE_CARTOONS: "true"
+```
+
+Le nom et l’identifiant de la collection restent inchangés. Chaque épisode disponible est ajouté aux côtés des films. Deux diffusions du même épisode ou deux épisodes réunis dans un même fichier donnent une seule entrée dans la collection. Les horaires et les chaînes restent ceux configurés pour les films.
+
+Le guide doit classer le programme comme série. Le titre de la série est comparé au titre local et au titre original dans Jellyfin. Une année accolée au titre, comme dans `Marianne *2022`, permet de distinguer les homonymes. Le champ `date` de l’épisode ne sert pas à dater la série.
+
+L’application lit les formats `xmltv_ns` et `onscreen`. Si les numéros manquent, elle exige un titre d’épisode unique dans la série. Elle écarte les séries ambiguës, les épisodes virtuels, les numéros contradictoires et les créneaux sans épisode identifiable. Aucune recherche TMDb n’est effectuée pour les séries.
+
+Lance une simulation avec `--dry-run` pour voir les épisodes retenus dans `/data/preview.json`. Le rapport normal dans `/data/report.json` sépare les diffusions de films (`broadcasts`), les épisodes retenus (`episodes`) et les épisodes écartés avec leur motif (`skipped_episodes`). Les compteurs de films restent propres aux films.
+
+Avec `INCLUDE_SERIES=false`, la prochaine synchronisation retire les épisodes de la collection. Les fichiers de la médiathèque sont conservés.
+
+### Dessins animés
+
+Les films et épisodes d’animation apparaissent dans la même collection et suivent les mêmes horaires et chaînes. Les films d’animation sont activés par défaut. Pour les épisodes, active aussi `INCLUDE_SERIES`. La variable `INCLUDE_CARTOONS=false` exclut les programmes signalés comme animation dans le guide, même lorsque les autres séries sont activées.
+
+Les films d’animation doivent être classés comme films dans Jellyfin. Les épisodes doivent être classés sous leur série. L’application reconnaît les numéros XMLTV et ceux intégrés aux titres. Par exemple, `Bluey (Les devinettes) S2 (11/52)` désigne la saison 2, épisode 11. Un titre d’épisode unique peut compléter une numérotation partielle. Les contradictions entraînent l’exclusion du programme.
+
+Un créneau de moins de 45 minutes classé simplement « Dessin animé » ou « Animation » sans indication d’épisode est ignoré pour éviter de sélectionner un film homonyme. Les courts métrages explicitement classés comme films restent éligibles. Le bilan d’animation est un sous-ensemble des compteurs de films et de séries.
 
 ## Installation Docker sur le NAS
 
@@ -105,12 +134,12 @@ ghcr.io/turiko313/docker-tele-ce-soir-jellyfin:latest
 | Étiquette | Contenu |
 | --- | --- |
 | `latest` | Dernière version stable publiée. |
-| `1.4.0` | Version précise, à utiliser pour figer une installation. |
+| `1.5.0` | Version précise, à utiliser pour figer une installation. |
 | `1.2`, `1` | Dernière version publiée dans cette branche de versions. |
 | `edge` | Dernier commit de `main` ayant passé les tests. |
 | `sha-…` | Image associée à un commit précis. |
 
-Pour figer une version, indique par exemple `CESOIR_VERSION=1.4.0` dans `.env`. Pour appliquer une nouvelle image :
+Pour figer une version, indique par exemple `CESOIR_VERSION=1.5.0` dans `.env`. Pour appliquer une nouvelle image :
 
 ```sh
 docker compose pull
@@ -130,6 +159,8 @@ Modifie `config.json`, puis redémarre le conteneur avec `docker compose restart
 | `channels` | `[]` prend toutes les chaînes du fichier choisi ; une liste limite la sélection. |
 | `include_tv_movies` | `true` inclut les téléfilms ; `false` les écarte. |
 | `metadata_lookup` | `true` recherche aussi les traductions via les fournisseurs de métadonnées Jellyfin. `METADATA_LOOKUP=false` dans l'environnement Docker désactive cette étape, même sans fichier de configuration monté. |
+| `include_series` | `false` par défaut. La variable Docker `INCLUDE_SERIES` a priorité sur le réglage JSON. |
+| `include_cartoons` | `true` par défaut. La variable Docker `INCLUDE_CARTOONS` a priorité sur le réglage JSON. |
 | `approximate_matching` | `true` permet les variantes ou fautes légères avec une année connue identique et des contrôles supplémentaires. `APPROXIMATE_MATCHING=false` désactive ce rapprochement automatique. |
 | `collection_name` | Nom de la collection ; s'il est modifié, ajuste aussi le nom de la collection existante dans Jellyfin. |
 | `collection_id` | Facultatif : identifiant d'une collection existante dont tu confies explicitement tout le contenu à l'extension. |

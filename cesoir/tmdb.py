@@ -1,6 +1,9 @@
 """Optional, read-only TMDb search using only the public programme title."""
 import json
 import re
+import socket
+import ssl
+import urllib.error
 import urllib.parse
 import urllib.request
 from http.client import HTTPException
@@ -8,9 +11,23 @@ from http.client import HTTPException
 from .config import ExtensionError
 
 
+class TMDbError(ExtensionError):
+    """Only locally defined messages, never a URL, response body or credential."""
+
+
+def _network_error(reason: object) -> TMDbError:
+    if isinstance(reason, socket.gaierror):
+        return TMDbError("TMDb : résolution DNS impossible.")
+    if isinstance(reason, ssl.SSLError):
+        return TMDbError("TMDb : échec de la connexion TLS. Vérifie la date et les certificats du NAS.")
+    if isinstance(reason, TimeoutError):
+        return TMDbError("TMDb : délai de connexion dépassé.")
+    return TMDbError("TMDb : connexion réseau impossible.")
+
+
 class NoRedirects(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
-        raise ExtensionError("Redirection TMDb refusée.")
+        raise TMDbError("Redirection TMDb refusée.")
 
 
 def search(title: str, token: str) -> list[dict]:
@@ -34,5 +51,19 @@ def search(title: str, token: str) -> list[dict]:
                          "ProductionYear": int(date[:4]) if re.match(r"^\d{4}-", date) else None,
                          "Overview": item.get("overview"), "ProviderIds": {"Tmdb": str(item["id"])}})
         return rows
-    except (OSError, ValueError, TypeError, KeyError, HTTPException):
-        raise ExtensionError("Recherche TMDb indisponible.") from None
+    except urllib.error.HTTPError as error:
+        error.close()
+        hint = {
+            401: "authentification refusée. Vérifie le jeton d’accès en lecture API",
+            403: "accès refusé",
+            429: "limite de requêtes atteinte",
+        }.get(error.code, "erreur du service")
+        if error.code == 401 and re.fullmatch(r"[a-fA-F0-9]{32}", token):
+            hint = "clé API classique détectée. Utilise le jeton d’accès en lecture API"
+        raise TMDbError(f"TMDb : HTTP {error.code}, {hint}.") from None
+    except urllib.error.URLError as error:
+        raise _network_error(error.reason) from None
+    except OSError as error:
+        raise _network_error(error) from None
+    except (ValueError, TypeError, KeyError, HTTPException):
+        raise TMDbError("TMDb : réponse invalide ou incomplète.") from None

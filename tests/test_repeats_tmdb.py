@@ -1,8 +1,11 @@
 from dataclasses import replace
 from pathlib import Path
+import socket
+import ssl
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
+from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlsplit
 
 from cesoir import tmdb
@@ -128,6 +131,24 @@ class RecognitionTests(unittest.TestCase):
         with self.assertRaises(ExtensionError) as error:
             tmdb.search("Twister",TOKEN)
         self.assertNotIn(TOKEN,str(error.exception))
+
+    @patch("cesoir.tmdb.urllib.request.build_opener")
+    def test_tmdb_diagnostics_are_safe_through_lookup(self, build):
+        for error, label in [
+            (HTTPError(TOKEN, 401, TOKEN, {}, None), "HTTP 401"),
+            (HTTPError(TOKEN, 403, TOKEN, {}, None), "HTTP 403"),
+            (HTTPError(TOKEN, 429, TOKEN, {}, None), "HTTP 429"),
+            (URLError(socket.gaierror(TOKEN)), "DNS"),
+            (URLError(ssl.SSLError(TOKEN)), "TLS"),
+            (TimeoutError(TOKEN), "délai"),
+            (ValueError(TOKEN), "réponse invalide"),
+        ]:
+            with self.subTest(label=label):
+                build.return_value.open.side_effect=error
+                with self.assertRaisesRegex(ExtensionError,label) as raised:
+                    self.lookup().match(self.tv)
+                self.assertNotIn(TOKEN,str(raised.exception))
+                self.assertIn("Collection conservée",str(raised.exception))
 
     def test_timeout_is_longer_only_for_library_reads(self):
         from cesoir.jellyfin import Jellyfin

@@ -16,6 +16,7 @@ from .matching import Match, Matcher
 from .locking import instance_lock
 from .lookup import MetadataLookup
 from .reporting import log_report, log_startup, read_report
+from .series import EpisodeMatcher
 
 LOG = logging.getLogger(__name__)
 
@@ -66,10 +67,31 @@ def run_once(config: Config, dry_run: bool = False, now: datetime | None = None,
             matches.append(match)
         else:
             skipped.append({"title": programme.title, "channel": programme.channel_name, "reason": reason,
+                            "animated": programme.animated,
                             "channel_id": programme.channel_id, "year": programme.year, "genre_only": programme.genre_only,
                             "start": programme.start.astimezone(start.tzinfo).isoformat(),
                             "suggestions": matcher.suggestions(programme)})
-    desired = list(dict.fromkeys(m.movie["Id"] for m in matches))
+    # Finish all reads before touching the collection. A failed series page
+    # must not replace a mixed collection with a partial film-only selection.
+    episodes, skipped_episodes = [], []
+    if config.include_series and guide.episodes:
+        series = EpisodeMatcher(client)
+        for slot in guide.episodes:
+            episode, reason = series.match(slot)
+            row = {"series": slot.title, "tv_subtitle": slot.subtitle, "channel": slot.channel_name,
+                   "animated": slot.animated,
+                   "channel_id": slot.channel_id, "start": slot.start.astimezone(start.tzinfo).isoformat(),
+                   "season": slot.season, "number": slot.number}
+            if episode:
+                row.update(jellyfin_id=episode["Id"], title=episode.get("Name"), match_method=reason,
+                           season=slot.season if slot.season is not None else episode.get("ParentIndexNumber"),
+                           number=slot.number or episode.get("IndexNumber"))
+                episodes.append(row)
+            else:
+                skipped_episodes.append(dict(row, reason=reason))
+    movie_ids = list(dict.fromkeys(m.movie["Id"] for m in matches))
+    episode_ids = list(dict.fromkeys(row["jellyfin_id"] for row in episodes))
+    desired = movie_ids + episode_ids
     collection_id = client.collection(server_id, desired, dry_run)
     changes = client.sync(collection_id, desired, dry_run)
     report = {
@@ -92,12 +114,23 @@ def run_once(config: Config, dry_run: bool = False, now: datetime | None = None,
         "guide_movie_count": len(guide.movies),
         "guide_genre_only_count": sum(p.genre_only for p in guide.movies),
         "covered_channel_count": len(guide.covered_channels),
-        "collection_movie_count": len(desired),
+        "collection_movie_count": len(movie_ids),
+        "include_series": config.include_series,
+        "include_cartoons": config.include_cartoons,
+        "animated_movie_count": sum(p.animated for p in guide.movies),
+        "animated_episode_count": sum(p.animated for p in guide.episodes),
+        "matched_animation_count": sum(m.programme.animated for m in matches) + sum(e["animated"] for e in episodes),
+        "guide_episode_count": len(guide.episodes),
+        "collection_episode_count": len(episode_ids),
+        "collection_item_count": len(desired),
+        "episodes": episodes,
+        "skipped_episodes": skipped_episodes,
         "matched_broadcast_count": len(matches),
         "skipped_reason_counts": dict(Counter(p["reason"] for p in skipped)),
         "changes": changes,
         "broadcasts": [
             {"title": m.movie["Name"], "jellyfin_id": m.movie["Id"], "tv_title": m.programme.title,
+             "animated": m.programme.animated,
              "channel": m.programme.channel_name, "channel_id": m.programme.channel_id,
              "start": m.programme.start.astimezone(start.tzinfo).isoformat(), "match_method": m.method,
              "year": m.movie.get("ProductionYear"), "title_similarity": m.score, "genre_only": m.programme.genre_only}

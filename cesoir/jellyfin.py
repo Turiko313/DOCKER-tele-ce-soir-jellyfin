@@ -171,7 +171,7 @@ class Jellyfin:
         missing, unexpected = desired - actual, actual - desired
         stage = "après ajout" if additions_only else "après synchronisation"
         raise ExtensionError(
-            f"Collection non confirmée {stage} : {len(desired)} film(s) attendu(s), "
+            f"Collection non confirmée {stage} : {len(desired)} élément(s) attendu(s), "
             f"{len(actual)} élément(s) reçu(s), {len(missing)} manquant(s), "
             f"{len(unexpected)} inattendu(s). Nouvelle tentative au prochain passage."
         )

@@ -75,13 +75,15 @@ class MetadataLookup:
                 self.requests += 1
                 result = self.client.search_movie(title, year) if language == "fr" else self.client.search_movie(title, year, language=language)
             results = _clean(result)
-        except ExtensionError:
+        except ExtensionError as error:
             if valid and age < 7 * 24 * 3600:
                 self.cache_hits += 1
                 self.used_fallback = True
                 LOG.warning("Recherche de métadonnées indisponible ; utilisation du cache de secours pour « %s ».", title)
                 return _clean(results)
             if language == "tmdb-fr":
+                if isinstance(error, tmdb.TMDbError):
+                    raise ExtensionError(f"{error} Aucun cache valide. Collection conservée.") from None
                 raise ExtensionError("TMDb indisponible sans cache valide. Collection conservée.") from None
             raise ExtensionError("Recherche des traductions indisponible dans Jellyfin ; collection conservée. Nouvelle tentative au prochain passage. METADATA_LOOKUP=false permet de revenir aux titres locaux.") from None
         self.entries[key] = {"checked_at": self.now.timestamp(), "results": results}

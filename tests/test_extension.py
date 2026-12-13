@@ -215,6 +215,8 @@ class MatchingTests(unittest.TestCase):
 class FakeServer:
     def __init__(self):
         self.movies = [movie()]
+        self.shows = []
+        self.episodes = {}
         self.collections = {}
         self.mutations = []
         self.requests = []
@@ -263,6 +265,10 @@ class FakeServer:
                 elif self.command == "GET" and path == "/Items":
                     if "ids" in query:
                         items = [dict(Id=k, Name=v["name"], Type="BoxSet") for k, v in owner.collections.items() if k in query["ids"].split(",")]
+                    elif query.get("includeitemtypes") == "Series":
+                        items = owner.shows
+                    elif query.get("includeitemtypes") == "Episode":
+                        items = owner.episodes.get(query["parentid"], [])
                     elif "parentid" in query:
                         collection = owner.collections[query["parentid"]]
                         if owner.pending_additions:

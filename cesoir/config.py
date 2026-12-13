@@ -41,6 +41,8 @@ class Config:
     approximate_matching: bool = True
     title_overrides: dict[str, str] = field(default_factory=dict)
     tmdb_token: str = field(default="", repr=False)
+    include_series: bool = False
+    include_cartoons: bool = True
 
     @classmethod
     def load(cls) -> Config:
@@ -63,16 +65,13 @@ class Config:
             for setting, variable in (("start", "TV_START"), ("end", "TV_END")):
                 if variable in os.environ:
                     raw[setting] = os.environ[variable].strip()
-            if "METADATA_LOOKUP" in os.environ:
-                value = os.environ["METADATA_LOOKUP"].strip().lower()
+            for variable in ("METADATA_LOOKUP", "APPROXIMATE_MATCHING", "INCLUDE_SERIES", "INCLUDE_CARTOONS"):
+                if variable not in os.environ:
+                    continue
+                value = os.environ[variable].strip().lower()
                 if value not in {"true", "false"}:
-                    raise ValueError("METADATA_LOOKUP doit être true ou false")
-                raw["metadata_lookup"] = value == "true"
-            if "APPROXIMATE_MATCHING" in os.environ:
-                value = os.environ["APPROXIMATE_MATCHING"].strip().lower()
-                if value not in {"true", "false"}:
-                    raise ValueError("APPROXIMATE_MATCHING doit être true ou false")
-                raw["approximate_matching"] = value == "true"
+                    raise ValueError(f"{variable} doit être true ou false")
+                raw[variable.lower()] = value == "true"
             if "channels" in raw:
                 if not isinstance(raw["channels"], list) or not all(isinstance(c, str) for c in raw["channels"]):
                     raise ValueError("channels doit être une liste d'identifiants XMLTV")
@@ -111,6 +110,10 @@ class Config:
             raise ValueError("guide_max_age_hours doit être supérieur ou égal à guide_refresh_hours")
         if type(self.include_tv_movies) is not bool:
             raise ValueError("include_tv_movies doit être true ou false")
+        if type(self.include_series) is not bool:
+            raise ValueError("include_series doit être true ou false")
+        if type(self.include_cartoons) is not bool:
+            raise ValueError("include_cartoons doit être true ou false")
         if type(self.metadata_lookup) is not bool:
             raise ValueError("metadata_lookup doit être true ou false")
         if type(self.approximate_matching) is not bool:

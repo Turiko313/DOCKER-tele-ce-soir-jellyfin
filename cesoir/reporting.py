@@ -65,6 +65,14 @@ def log_report(report: dict, previous: dict, path: Path, force_details: bool = F
              status, report["evening"], report["collection_movie_count"], report["matched_broadcast_count"],
              report["guide_movie_count"], len(report["skipped"]), changes["added"], changes["removed"])
     keys = ("evening", "start", "end", "broadcasts", "skipped", "library_movie_count", "covered_channel_count", "guide_genre_only_count", "cached_guide_fallback", "metadata_lookup_enabled", "cached_metadata_fallback", "approximate_matching_enabled")
+    keys += ("include_series", "include_cartoons", "episodes", "skipped_episodes")
+    if report.get("animated_movie_count") or report.get("animated_episode_count"):
+        LOG.info("Animation — %d film(s) et %d épisode(s) au programme, %d diffusion(s) retenue(s), déjà incluses dans les bilans.",
+                 report["animated_movie_count"], report["animated_episode_count"], report["matched_animation_count"])
+    if report.get("include_series"):
+        LOG.info("Séries — %d élément(s) dans la collection, %d diffusion(s) retenue(s) sur %d, %d écartée(s).",
+                 report["collection_episode_count"], len(report["episodes"]),
+                 report["guide_episode_count"], len(report["skipped_episodes"]))
     details = force_details or changed or report["dry_run"] or any(report.get(k) != previous.get(k) for k in keys)
     if not details:
         return
@@ -77,6 +85,12 @@ def log_report(report: dict, previous: dict, path: Path, force_details: bool = F
             LOG.info("Recherche complémentaire TMDb : %d requête(s). Le compteur du cache inclut TMDb.", report["tmdb_requests"])
     if report["cached_guide_fallback"]:
         LOG.warning("Programme lu dans le cache de secours : le téléchargement du guide a échoué.")
+    for row in report.get("episodes", []) + report.get("skipped_episodes", []):
+        code = f"S{row['season']:02d}E{row['number']:02d}" if type(row["season"]) is int and type(row["number"]) is int else ""
+        LOG.info("  %s | %s | %s | %s %s | %s — %s",
+                 "ÉPISODE ÉCARTÉ" if "reason" in row else "ÉPISODE RETENU",
+                 _schedule(row["start"]), row["channel"], row["series"], code,
+                 row["tv_subtitle"] or row.get("title") or "", row.get("reason") or row["match_method"])
     for broadcast in report["broadcasts"]:
         year = f" ({broadcast['year']})" if broadcast.get("year") else ""
         LOG.info("  RETENU | %s | %s | %s%s | %s", _schedule(broadcast["start"]), broadcast["channel"], broadcast["title"], year, broadcast["match_method"])

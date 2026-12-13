@@ -1,5 +1,14 @@
 # Historique des versions
 
+## 1.5.0 — 2026-12-13
+
+- Reconnaissance des films et séries d’animation, y compris les épisodes numérotés dans le titre. L’option `INCLUDE_CARTOONS` est activée par défaut et les épisodes nécessitent aussi `INCLUDE_SERIES=true`.
+
+- Ajout facultatif des épisodes de séries dans la collection existante avec `INCLUDE_SERIES=true`. La comparaison des épisodes utilise uniquement le guide et Jellyfin.
+- Prise en charge des numéros XMLTV et des titres d’épisodes uniques, avec détection des homonymes, des épisodes indisponibles et des diffusions répétées.
+- Bilan des épisodes dans les journaux et les rapports de simulation et de synchronisation.
+- Diagnostic TMDb plus précis pour les erreurs HTTP, DNS, TLS et les délais dépassés, sans afficher le jeton.
+
 ## 1.4.0 — 2026-12-13
 
 - Identification des rediffusions sur une même chaîne avec confirmation du synopsis, de l’année et du réalisateur. Reconnaissance des catégories au pluriel comme « Films catastrophe ».

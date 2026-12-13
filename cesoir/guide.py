@@ -17,6 +17,7 @@ import zipfile
 from .config import Config, ExtensionError, atomic_json
 from . import __version__
 from .titles import normalize, plot_similarity, title_year
+from .series import EpisodeSlot, is_animation, parse_episode
 
 LOG = logging.getLogger(__name__)
 MAX_DOWNLOAD = 24 * 1024 * 1024
@@ -37,6 +38,7 @@ class Programme:
     genre_only: bool = False
     repeat_year: int | None = None
     repeat_directors: tuple[str, ...] = ()
+    animated: bool = False
 
 
 @dataclass(frozen=True)
@@ -45,6 +47,7 @@ class Guide:
     slot_count: int
     channels: dict[str, str]
     covered_channels: frozenset[str]
+    episodes: tuple[EpisodeSlot, ...] = ()
 
 
 def xmltv_datetime(value: str) -> datetime:
@@ -81,7 +84,7 @@ def _provider_ids(element: ET.Element) -> dict[str, str]:
 
 def _is_movie(element: ET.Element, include_tv_movies: bool) -> bool:
     categories = [normalize(c.text or "") for c in element.findall("category")]
-    if any(re.match(r"^(serie|series|tv series|magazine|journal|sport|emission)\b", c) for c in categories):
+    if any(re.match(r"^(series?|mini series?|tv series|animated series|magazine|journal|sport|emission)\b", c) for c in categories):
         return False
     if any((e.get("system") or "").lower() in {"xmltv_ns", "onscreen"} or ((e.get("system") or "").lower() == "dd_progid" and (e.text or "").startswith("EP")) for e in element.findall("episode-num")):
         return False
@@ -93,7 +96,22 @@ def _is_movie(element: ET.Element, include_tv_movies: bool) -> bool:
     patterns = r"^(films?|cinema|movie|movies|feature film|court metrage|long metrage)\b"
     if include_tv_movies:
         patterns = r"^(films?|telefilm|cinema|movie|movies|feature film|tv movie|court metrage|long metrage)\b"
-    return any(re.match(patterns, c) for c in categories) or _genre_only(element)
+    if any(re.match(patterns, c) or re.match(r"^animated (?:movie|film)\b", c) for c in categories):
+        return True
+    if is_animation(element):
+        if element.find("episode-num") is not None or element.find("sub-title") is not None:
+            return False
+        # A short cartoon without episode details must not become a feature film.
+        if element.get("stop"):
+            try:
+                duration = xmltv_datetime(element.get("stop")) - xmltv_datetime(element.get("start", ""))
+            except ValueError:
+                return False
+            if duration < timedelta(minutes=45):
+                return False
+        elif "animation" not in categories and not (element.findtext("date") or _provider_ids(element)):
+            return False
+    return _genre_only(element)
 
 
 def _genre_only(element: ET.Element) -> bool:
@@ -103,7 +121,7 @@ def _genre_only(element: ET.Element) -> bool:
         return False
     # Genre alone is a candidate, not proof of a film's identity. Series,
     # documentaries and episodic programmes are rejected by _is_movie first.
-    return any(re.fullmatch(r"(?:comedie(?: dramatique| romantique| policiere| musicale| sentimentale)?|drame|western|thriller|film noir|science fiction|fantastique|horreur|epouvante|animation|action|aventure|policier|romance)", c) for c in categories)
+    return is_animation(element) or any(re.fullmatch(r"(?:comedie(?: dramatique| romantique| policiere| musicale| sentimentale)?|drame|western|thriller|film noir|science fiction|fantastique|horreur|epouvante|action|aventure|policier|romance)", c) for c in categories)
 
 
 def _repeat_hints(movies: list[Programme], repeats: dict) -> list[Programme]:
@@ -125,6 +143,7 @@ def _repeat_hints(movies: list[Programme], repeats: dict) -> list[Programme]:
 def parse_guide(path: Path, config: Config, start: datetime, end: datetime) -> Guide:
     channels: dict[str, str] = {}
     movies: list[Programme] = []
+    episodes: list[EpisodeSlot] = []
     repeats = {}
     covered: set[str] = set()
     slots = 0
@@ -158,13 +177,21 @@ def parse_guide(path: Path, config: Config, start: datetime, end: datetime) -> G
                                 categorized_slots += any((c.text or "").strip() for c in node.findall("category"))
                                 covered.add(channel_id)
                                 titles = tuple(dict.fromkeys(t.text.strip() for t in node.findall("title") if t.text and t.text.strip()))
-                                if titles and _is_movie(node, config.include_tv_movies):
+                                animated = is_animation(node)
+                                if not titles or (animated and not config.include_cartoons):
+                                    root.remove(node)
+                                    continue
+                                episode = parse_episode(node, stamp, channel_id, channels.get(channel_id, channel_id))
+                                if episode:
+                                    if config.include_series:
+                                        episodes.append(episode)
+                                elif _is_movie(node, config.include_tv_movies):
                                     french = next((t.text.strip() for t in node.findall("title") if (t.get("lang") or "").startswith("fr") and t.text and t.text.strip()), titles[0])
                                     year_text = node.findtext("date") or ""
                                     year = int(year_text[:4]) if re.match(r"(?:18|19|20)\d{2}", year_text) else title_year(french)
                                     description = next((d.text.strip() for d in node.findall("desc") if (d.get("lang") or "fr").startswith("fr") and d.text), node.findtext("desc") or "")
                                     directors = tuple(d.text.strip() for d in node.findall("credits/director") if d.text and d.text.strip())
-                                    movies.append(Programme(french, titles, channel_id, channels.get(channel_id, channel_id), stamp, year, _provider_ids(node), description, directors, _genre_only(node)))
+                                    movies.append(Programme(french, titles, channel_id, channels.get(channel_id, channel_id), stamp, year, _provider_ids(node), description, directors, _genre_only(node), animated=animated))
                             elif node.find("credits/director") is not None and _is_movie(node, config.include_tv_movies):
                                 date = (node.findtext("date") or "").strip()
                                 directors = tuple(sorted({normalize(d.text) for d in node.findall("credits/director")
@@ -192,7 +219,8 @@ def parse_guide(path: Path, config: Config, start: datetime, end: datetime) -> G
     if selected - covered:
         raise ExtensionError("Guide incomplet pour les chaînes choisies : " + ", ".join(sorted(selected - covered)))
     movies.sort(key=lambda p: (p.start, p.channel_name, p.title))
-    return Guide(tuple(_repeat_hints(movies, repeats)), slots, channels, frozenset(covered))
+    episodes.sort(key=lambda p: (p.start, p.channel_name, p.title))
+    return Guide(tuple(_repeat_hints(movies, repeats)), slots, channels, frozenset(covered), tuple(episodes))
 
 
 class HttpsRedirects(urllib.request.HTTPRedirectHandler):
