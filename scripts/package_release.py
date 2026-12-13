@@ -13,7 +13,7 @@ from cesoir import __version__
 def main():
     tracked = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT).decode().split("\0")
     tracked = [name for name in tracked if name]
-    forbidden = [name for name in tracked if name in {".env", "jellyfin-api-key.txt"}
+    forbidden = [name for name in tracked if name in {".env", "jellyfin-api-key.txt", "tmdb-token.txt"}
                  or any(part in {"data", "dist", "__pycache__", "temporary"} for part in Path(name).parts)]
     if forbidden:
         raise SystemExit("Fichiers locaux interdits dans la version : " + ", ".join(forbidden))

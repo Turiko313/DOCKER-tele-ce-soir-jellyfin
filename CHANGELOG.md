@@ -1,5 +1,11 @@
 # Historique des versions
 
+## 1.4.0 — 2026-12-13
+
+- Identification des rediffusions sur une même chaîne avec confirmation du synopsis, de l’année et du réalisateur. Reconnaissance des catégories au pluriel comme « Films catastrophe ».
+- Recherche complémentaire TMDb facultative avec un jeton de lecture distinct, un cache local et une vérification finale de l’identifiant dans Jellyfin.
+- Délai de lecture de la médiathèque porté à 60 secondes pour GET /Items. Contrôle de santé intégré à l’image Docker.
+
 ## 1.3.0 — 2026-10-27
 
 - Détection des films classés seulement « Comédie », « Drame », « Comédie dramatique », « Western » et autres genres de cinéma ; maintien de l'exclusion des séries, documentaires et spectacles.

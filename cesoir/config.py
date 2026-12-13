@@ -40,6 +40,7 @@ class Config:
     metadata_lookup: bool = True
     approximate_matching: bool = True
     title_overrides: dict[str, str] = field(default_factory=dict)
+    tmdb_token: str = field(default="", repr=False)
 
     @classmethod
     def load(cls) -> Config:
@@ -51,6 +52,13 @@ class Config:
             raw["jellyfin_url"] = os.environ.get("JELLYFIN_URL", "").strip().rstrip("/")
             secret_path = os.environ.get("JELLYFIN_API_KEY_FILE", "/run/secrets/jellyfin_api_key")
             raw["api_key"] = Path(secret_path).read_text(encoding="utf-8-sig").strip()
+            if "tmdb_token" in raw:
+                raise ValueError("utilise un fichier secret TMDB_TOKEN_FILE pour TMDb")
+            if "TMDB_TOKEN_FILE" in os.environ:
+                token = Path(os.environ["TMDB_TOKEN_FILE"]).read_text(encoding="utf-8-sig").strip()
+                if not re.fullmatch(r"[a-zA-Z0-9._~-]{32,2048}", token):
+                    raise ValueError("jeton de lecture TMDb invalide")
+                raw["tmdb_token"] = token
             raw["data_dir"] = Path(os.environ.get("DATA_DIR", "/data"))
             for setting, variable in (("start", "TV_START"), ("end", "TV_END")):
                 if variable in os.environ:

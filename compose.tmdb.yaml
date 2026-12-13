@@ -1,0 +1,10 @@
+services:
+  ce-soir:
+    environment:
+      TMDB_TOKEN_FILE: /run/secrets/tmdb_token
+    secrets:
+      - tmdb_token
+
+secrets:
+  tmdb_token:
+    file: ./tmdb-token.txt

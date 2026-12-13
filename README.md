@@ -105,12 +105,12 @@ ghcr.io/turiko313/docker-tele-ce-soir-jellyfin:latest
 | Étiquette | Contenu |
 | --- | --- |
 | `latest` | Dernière version stable publiée. |
-| `1.3.0` | Version précise, à utiliser pour figer une installation. |
+| `1.4.0` | Version précise, à utiliser pour figer une installation. |
 | `1.2`, `1` | Dernière version publiée dans cette branche de versions. |
 | `edge` | Dernier commit de `main` ayant passé les tests. |
 | `sha-…` | Image associée à un commit précis. |
 
-Pour figer une version, indique par exemple `CESOIR_VERSION=1.3.0` dans `.env`. Pour appliquer une nouvelle image :
+Pour figer une version, indique par exemple `CESOIR_VERSION=1.4.0` dans `.env`. Pour appliquer une nouvelle image :
 
 ```sh
 docker compose pull
@@ -279,3 +279,31 @@ Les échanges de synchronisation sont testés avec un serveur simulé. Le défau
 Sources techniques : [API des collections](https://github.com/jellyfin/jellyfin/blob/master/Jellyfin.Api/Controllers/CollectionController.cs), [API des éléments](https://github.com/jellyfin/jellyfin/blob/master/Jellyfin.Api/Controllers/ItemsController.cs), [format XMLTV](https://github.com/XMLTV/xmltv/blob/master/xmltv.dtd).
 
 Licence [MIT](LICENSE).
+
+## Reconnaissance des rediffusions et recherche TMDb en 1.4.0
+
+Pour un programme sans année, réalisateur ni identifiant, l’application examine les autres horaires du guide sur la même chaîne. Le titre normalisé doit être identique. Les synopsis doivent partager au moins cinq mots informatifs couvrant au moins 45 % du résumé de la soirée. Si les rediffusions concordantes donnent des années ou des réalisateurs différents, cette piste est abandonnée. La méthode « rediffusion » exige la même année et au moins un réalisateur commun dans Jellyfin. Seule la diffusion de la soirée peut être ajoutée.
+
+### Activer la recherche complémentaire TMDb
+
+La comparaison locale des identifiants TMDb fonctionne déjà sans jeton supplémentaire. Pour interroger directement TMDb quand les recherches de métadonnées Jellyfin ne suffisent pas, laisse **metadata_lookup** activé et utilise la configuration facultative ci-dessous.
+
+1. Copie ton **API Read Access Token** depuis [les paramètres API de TMDb](https://www.themoviedb.org/settings/api) dans le fichier local **tmdb-token.txt**, à côté du fichier Compose. Conserve ce fichier hors du dépôt et limite ses droits de lecture au compte nécessaire au service.
+2. Pour tester ces sources avec le Compose fourni, lance ces commandes depuis le projet.
+
+~~~sh
+docker compose -f compose.yaml -f compose.build.yaml -f compose.tmdb.yaml build
+docker compose -f compose.yaml -f compose.build.yaml -f compose.tmdb.yaml run --rm ce-soir --dry-run
+~~~
+
+Si tu utilises un autre nom de service sur OMV, adapte le nom du service dans le fichier complémentaire. Le secret doit être accessible dans le conteneur au chemin indiqué par **TMDB_TOKEN_FILE**. Pour désactiver la recherche directe, retire le fichier Compose complémentaire ou cette variable et recrée le conteneur.
+
+La recherche envoie à TMDb le titre du guide, la langue et le filtre de contenu adulte. Le jeton est transmis dans l’en-tête HTTPS. Les synopsis TV, les chemins, la clé Jellyfin et le catalogue restent locaux. Une simulation peut aussi effectuer des requêtes. Les résultats sont réutilisés pendant 24 heures avec un cache de secours de moins de sept jours. En cas d’indisponibilité sans cache utilisable, la synchronisation s’arrête avant modification de la collection.
+
+Les candidats de Jellyfin restent en concurrence avec ceux de TMDb. Il faut une année ou un indice suffisamment distinctif issu du synopsis ou du réalisateur, ainsi qu’un identifiant TMDb correspondant à la fiche locale. Le rapport indique les appels directs dans **tmdb_requests** et la méthode retenue dans **match_method**.
+
+### Crédits TMDb
+
+[![TMDb](https://files.readme.io/29c6fee-blue_short.svg)](https://www.themoviedb.org/)
+
+This product uses the TMDB API but is not endorsed or certified by TMDB.

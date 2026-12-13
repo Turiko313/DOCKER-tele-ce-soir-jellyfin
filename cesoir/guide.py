@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 import gzip
 import io
@@ -16,7 +16,7 @@ import zipfile
 
 from .config import Config, ExtensionError, atomic_json
 from . import __version__
-from .titles import normalize, title_year
+from .titles import normalize, plot_similarity, title_year
 
 LOG = logging.getLogger(__name__)
 MAX_DOWNLOAD = 24 * 1024 * 1024
@@ -35,6 +35,8 @@ class Programme:
     description: str = ""
     directors: tuple[str, ...] = ()
     genre_only: bool = False
+    repeat_year: int | None = None
+    repeat_directors: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -83,20 +85,20 @@ def _is_movie(element: ET.Element, include_tv_movies: bool) -> bool:
         return False
     if any((e.get("system") or "").lower() in {"xmltv_ns", "onscreen"} or ((e.get("system") or "").lower() == "dd_progid" and (e.text or "").startswith("EP")) for e in element.findall("episode-num")):
         return False
-    explicit_film = any(re.match(r"^(film|movie|movies|feature film)\b", c) for c in categories)
+    explicit_film = any(re.match(r"^(films?|movie|movies|feature film)\b", c) for c in categories)
     if not explicit_film and any(re.match(r"^(documentaire|documentary|doc|making of|bande annonce|trailer|divertissement|spectacle|theatre|ballet|opera)\b", c) for c in categories):
         return False
     if not include_tv_movies and any(re.match(r"^(telefilm|tv movie)\b", c) for c in categories):
         return False
-    patterns = r"^(film|cinema|movie|movies|feature film|court metrage|long metrage)\b"
+    patterns = r"^(films?|cinema|movie|movies|feature film|court metrage|long metrage)\b"
     if include_tv_movies:
-        patterns = r"^(film|telefilm|cinema|movie|movies|feature film|tv movie|court metrage|long metrage)\b"
+        patterns = r"^(films?|telefilm|cinema|movie|movies|feature film|tv movie|court metrage|long metrage)\b"
     return any(re.match(patterns, c) for c in categories) or _genre_only(element)
 
 
 def _genre_only(element: ET.Element) -> bool:
     categories = [normalize(c.text or "") for c in element.findall("category")]
-    explicit = r"^(film|telefilm|cinema|movie|movies|feature film|tv movie|court metrage|long metrage)\b"
+    explicit = r"^(films?|telefilm|cinema|movie|movies|feature film|tv movie|court metrage|long metrage)\b"
     if any(re.match(explicit, c) for c in categories):
         return False
     # Genre alone is a candidate, not proof of a film's identity. Series,
@@ -104,9 +106,26 @@ def _genre_only(element: ET.Element) -> bool:
     return any(re.fullmatch(r"(?:comedie(?: dramatique| romantique| policiere| musicale| sentimentale)?|drame|western|thriller|film noir|science fiction|fantastique|horreur|epouvante|animation|action|aventure|policier|romance)", c) for c in categories)
 
 
+def _repeat_hints(movies: list[Programme], repeats: dict) -> list[Programme]:
+    enriched = []
+    for movie in movies:
+        if not (movie.year or movie.provider_ids or movie.directors) and movie.description:
+            hints = set()
+            for year, directors, description in repeats.get((movie.channel_id, normalize(movie.title)), ()):
+                score, shared = plot_similarity(movie.description, description)
+                if score >= 0.45 and shared >= 5:
+                    hints.add((year, directors))
+            if len(hints) == 1:
+                year, directors = hints.pop()
+                movie = replace(movie, repeat_year=year, repeat_directors=directors)
+        enriched.append(movie)
+    return enriched
+
+
 def parse_guide(path: Path, config: Config, start: datetime, end: datetime) -> Guide:
     channels: dict[str, str] = {}
     movies: list[Programme] = []
+    repeats = {}
     covered: set[str] = set()
     slots = 0
     selected = set(config.channels)
@@ -146,6 +165,17 @@ def parse_guide(path: Path, config: Config, start: datetime, end: datetime) -> G
                                     description = next((d.text.strip() for d in node.findall("desc") if (d.get("lang") or "fr").startswith("fr") and d.text), node.findtext("desc") or "")
                                     directors = tuple(d.text.strip() for d in node.findall("credits/director") if d.text and d.text.strip())
                                     movies.append(Programme(french, titles, channel_id, channels.get(channel_id, channel_id), stamp, year, _provider_ids(node), description, directors, _genre_only(node)))
+                            elif node.find("credits/director") is not None and _is_movie(node, config.include_tv_movies):
+                                date = (node.findtext("date") or "").strip()
+                                directors = tuple(sorted({normalize(d.text) for d in node.findall("credits/director")
+                                                          if d.text and normalize(d.text)}))
+                                description = next((d.text for d in node.findall("desc")
+                                                    if (d.get("lang") or "fr").startswith("fr") and d.text), "")
+                                if directors and description and re.match(r"^(18|19|20)\d{2}", date):
+                                    for title in node.findall("title"):
+                                        if title.text and (title.get("lang") or "fr").startswith("fr"):
+                                            key = channel_id, normalize(title.text)
+                                            repeats.setdefault(key, []).append((int(date[:4]), directors, description))
                     root.remove(node)
     except (ET.ParseError, OSError, StopIteration) as error:
         raise ExtensionError(f"Guide XMLTV illisible : {error}") from None
@@ -162,7 +192,7 @@ def parse_guide(path: Path, config: Config, start: datetime, end: datetime) -> G
     if selected - covered:
         raise ExtensionError("Guide incomplet pour les chaînes choisies : " + ", ".join(sorted(selected - covered)))
     movies.sort(key=lambda p: (p.start, p.channel_name, p.title))
-    return Guide(tuple(movies), slots, channels, frozenset(covered))
+    return Guide(tuple(_repeat_hints(movies, repeats)), slots, channels, frozenset(covered))
 
 
 class HttpsRedirects(urllib.request.HTTPRedirectHandler):

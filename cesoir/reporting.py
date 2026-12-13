@@ -38,6 +38,8 @@ def log_startup(config: Config, mode: str, now: datetime | None = None) -> None:
     path = config.data_dir / "service.json"
     previous = read_report(path)
     LOG.info("Films à la télé ce soir — version %s — %s", __version__, mode)
+    if config.tmdb_token and config.metadata_lookup:
+        LOG.info("This product uses the TMDB API but is not endorsed or certified by TMDB.")
     if mode == "service continu":
         LOG.info("Contrôle toutes les %d secondes ; plage TV %s–%s (%s).", config.interval_seconds, config.start, config.end, config.timezone)
         try:
@@ -71,6 +73,8 @@ def log_report(report: dict, previous: dict, path: Path, force_details: bool = F
         LOG.info("Guide : %d candidat(s) classé(s) par genre seul (comédie, drame, etc.) ; identité vérifiée avant ajout si l’année manque.", report["guide_genre_only_count"])
     if report.get("metadata_lookup_enabled"):
         LOG.info("Recherche des traductions via Jellyfin : %d recherche(s), %d résultat(s) en cache.", report["metadata_lookup_requests"], report["metadata_lookup_cache_hits"])
+        if report.get("tmdb_enabled"):
+            LOG.info("Recherche complémentaire TMDb : %d requête(s). Le compteur du cache inclut TMDb.", report["tmdb_requests"])
     if report["cached_guide_fallback"]:
         LOG.warning("Programme lu dans le cache de secours : le téléchargement du guide a échoué.")
     for broadcast in report["broadcasts"]:

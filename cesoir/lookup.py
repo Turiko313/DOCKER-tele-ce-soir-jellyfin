@@ -12,6 +12,7 @@ from .guide import Programme
 from .jellyfin import Jellyfin
 from .matching import Match, Matcher, provider_ids, same_work
 from .reporting import read_report
+from . import tmdb
 from .titles import clean_title, normalize, plot_similarity, title_alias_pair, title_forms, title_similarity
 
 LOG = logging.getLogger(__name__)
@@ -45,6 +46,8 @@ class MetadataLookup:
 
     def __init__(self, config: Config, client: Jellyfin, matcher: Matcher, now: datetime):
         self.client, self.matcher, self.now = client, matcher, now
+        self.tmdb_token = config.tmdb_token
+        self.tmdb_requests = 0
         self.path = config.data_dir / "metadata-cache.json"
         saved = read_report(self.path)
         entries = saved.get("entries", {}) if saved.get("version") == 2 else {}
@@ -64,9 +67,13 @@ class MetadataLookup:
         if valid and age < 24 * 3600:
             self.cache_hits += 1
             return _clean(results)
-        self.requests += 1
         try:
-            result = self.client.search_movie(title, year) if language == "fr" else self.client.search_movie(title, year, language=language)
+            if language == "tmdb-fr":
+                self.tmdb_requests += 1
+                result = tmdb.search(title, self.tmdb_token)
+            else:
+                self.requests += 1
+                result = self.client.search_movie(title, year) if language == "fr" else self.client.search_movie(title, year, language=language)
             results = _clean(result)
         except ExtensionError:
             if valid and age < 7 * 24 * 3600:
@@ -74,6 +81,8 @@ class MetadataLookup:
                 self.used_fallback = True
                 LOG.warning("Recherche de métadonnées indisponible ; utilisation du cache de secours pour « %s ».", title)
                 return _clean(results)
+            if language == "tmdb-fr":
+                raise ExtensionError("TMDb indisponible sans cache valide. Collection conservée.") from None
             raise ExtensionError("Recherche des traductions indisponible dans Jellyfin ; collection conservée. Nouvelle tentative au prochain passage. METADATA_LOOKUP=false permet de revenir aux titres locaux.") from None
         self.entries[key] = {"checked_at": self.now.timestamp(), "results": results}
         recent = {k:v for k,v in self.entries.items() if isinstance(v, dict) and type(v.get("checked_at")) in (int, float)}
@@ -196,6 +205,7 @@ class MetadataLookup:
         if programme.year:
             queries.extend((titles[0], None, language) for language in ("fr", "en"))
         results, seen = [], set()
+        match = None
         reason, truncated = "métadonnées non concluantes", False
         for title, year, language in queries:
             batch = self._results(title, year, language)
@@ -210,4 +220,22 @@ class MetadataLookup:
             # language/query. Inspect all batches before selecting its identity.
             if match and programme.year:
                 return match, ""
-        return self._select(results, programme, truncated)
+        if (match or not self.tmdb_token or programme.provider_ids or not titles[0]
+                or reason not in {"métadonnées ambiguës", "métadonnées non concluantes", "identifiant absent"}):
+            return match, reason
+        # Keep all competing works, including those absent from the library.
+        extra = self._results(titles[0], None, "tmdb-fr")
+        if not extra:
+            return None, reason
+        candidate, _ = self._select(results + extra, programme, truncated or len(extra) >= 20)
+        if candidate:
+            local = provider_ids(candidate.movie).get("tmdb")
+            # A stale provider ID on a different edition must not win on its own.
+            confirmed = local and any(
+                row["ProviderIds"].get("tmdb") == local and self._local_evidence(row)
+                for row in extra
+            )
+            evidence = programme.year or candidate.method.startswith(("titre + synopsis", "titre + réalisateur"))
+            if confirmed and evidence:
+                return replace(candidate, method=candidate.method + " + TMDb"), ""
+        return None, reason

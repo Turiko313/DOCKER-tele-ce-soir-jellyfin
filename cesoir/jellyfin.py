@@ -40,12 +40,14 @@ class Jellyfin:
             headers["Content-Type"] = "application/json"
         request = urllib.request.Request(url, method=method, headers=headers, data=data)
         try:
-            with self.opener.open(request, timeout=30) as response:
+            timeout = 60 if method == "GET" and path == "/Items" else 30
+            with self.opener.open(request, timeout=timeout) as response:
                 data = response.read(8 * 1024 * 1024 + 1)
             if len(data) > 8 * 1024 * 1024:
                 raise ExtensionError("Réponse Jellyfin trop volumineuse.")
             return json.loads(data) if data else None
         except urllib.error.HTTPError as error:
+            error.close()
             hints = {401: "vérifie la clé API", 403: "la clé ne permet pas de gérer les collections", 404: "vérifie l'adresse Jellyfin et son éventuel préfixe /jellyfin"}
             raise ExtensionError(f"Jellyfin : HTTP {error.code} sur {path} ({hints.get(error.code, 'consulte les journaux du serveur')}).") from None
         except (OSError, ValueError) as error:

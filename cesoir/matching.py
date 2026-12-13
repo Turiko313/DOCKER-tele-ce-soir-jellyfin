@@ -107,6 +107,19 @@ class Matcher:
             candidates |= self.by_provider.get((key.lower(), str(value).lower()), set())
         return self._pick(candidates, programme, "identifiant")
 
+    def match_repeat(self, programme: Programme) -> Match | None:
+        if not programme.repeat_year or not programme.repeat_directors:
+            return None
+        candidates = set()
+        for form in title_forms(programme.title):
+            for mid in self.by_title.get(form, ()):
+                movie = self.movies[mid]
+                if (movie.get("ProductionYear") == programme.repeat_year
+                        and self.directors(movie).intersection(programme.repeat_directors)):
+                    candidates.add(mid)
+        match, _ = self._pick(candidates, programme, "rediffusion + synopsis + année + réalisateur")
+        return match
+
     def match(self, programme: Programme) -> tuple[Match | None, str]:
         keys = {form for title in programme.titles for form in title_forms(title)}
         forced = {self.overrides[t] for t in keys if t in self.overrides}

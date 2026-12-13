@@ -24,6 +24,16 @@ def resolve_programme(programme: Programme, matcher: Matcher, lookup: MetadataLo
     match, reason = matcher.match(programme)
     if reason in {"correspondances manuelles contradictoires", "identifiants différents", "réalisateur différent"}:
         return match, reason
+    if programme.repeat_year and not (programme.year or programme.provider_ids or programme.directors):
+        if match and match.method == "manuel":
+            return match, reason
+        confirmed = matcher.match_repeat(programme)
+        if confirmed:
+            return confirmed, ""
+        if match and match.movie.get("ProductionYear") != programme.repeat_year:
+            return None, "année de rediffusion non confirmée"
+        if match and matcher.directors(match.movie):
+            return None, "réalisateur de rediffusion non confirmé"
     unverified_genre = programme.genre_only and not programme.year and not programme.provider_ids
     if unverified_genre and (not match or match.method != "manuel"):
         # A unique owned title is not a unique work globally (e.g. Addams 1991
@@ -72,8 +82,10 @@ def run_once(config: Config, dry_run: bool = False, now: datetime | None = None,
         "dry_run": dry_run,
         "cached_guide_fallback": used_fallback,
         "metadata_lookup_enabled": bool(lookup),
+        "tmdb_enabled": bool(lookup and config.tmdb_token),
         "approximate_matching_enabled": config.approximate_matching,
         "metadata_lookup_requests": lookup.requests if lookup else 0,
+        "tmdb_requests": lookup.tmdb_requests if lookup else 0,
         "metadata_lookup_cache_hits": lookup.cache_hits if lookup else 0,
         "cached_metadata_fallback": lookup.used_fallback if lookup else False,
         "library_movie_count": len(matcher.movies),
@@ -142,6 +154,8 @@ def main() -> int:
                 except Exception as error:
                     # Redact the secret even for unexpected exception messages.
                     message = str(error).replace(config.api_key, "[clé masquée]")
+                    if config.tmdb_token:
+                        message = message.replace(config.tmdb_token, "[jeton masqué]")
                     LOG.error("%s : %s", type(error).__name__, message)
                     if not args.once and not args.dry_run:
                         LOG.info("Nouvelle tentative automatique dans %d seconde(s).", config.interval_seconds)

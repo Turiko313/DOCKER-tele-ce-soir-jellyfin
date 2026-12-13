@@ -17,4 +17,5 @@ WORKDIR /app
 COPY cesoir /app/cesoir
 COPY config.json /app/config.json
 USER 10001:10001
+HEALTHCHECK --interval=60s --timeout=10s --start-period=120s --retries=3 CMD ["python", "-m", "cesoir", "--healthcheck"]
 ENTRYPOINT ["python", "-m", "cesoir"]
