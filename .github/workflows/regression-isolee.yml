@@ -1,0 +1,24 @@
+name: Tests isolés
+on:
+  push:
+    branches: ['codex/ci-robustesse-*']
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - name: Tests isolés sans publication
+        shell: bash
+        run: |
+          docker build --tag ce-soir-jellyfin:test .
+          docker run --rm --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,size=32m,mode=1777 --cap-drop ALL --security-opt no-new-privileges:true --env TEST_TEMP_DIR=/tmp/ce-soir-tests --mount "type=bind,source=$PWD/tests,target=/tests,readonly" --entrypoint python ce-soir-jellyfin:test -m unittest discover -s /tests -p test_recognition.py -v

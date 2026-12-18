@@ -17,6 +17,13 @@ from test_extension import A, B, KEY, NOW, TEMP_ROOT, FakeServer, config, guide_
 
 
 class ExtendedRecognitionTests(unittest.TestCase):
+    def test_alternating_sequels_do_not_reuse_previous_match(self):
+        matcher = Matcher([movie(title="Rocky II", year=1979)])
+        for _ in range(10):
+            self.assertIsNotNone(matcher.match(programme("Rocky 2", year=1979))[0])
+            self.assertIsNone(matcher.match(programme("Rocky 3", year=1979))[0])
+            self.assertIsNone(matcher.match(programme("Rocky 4", year=1979))[0])
+
     def test_year_and_broadcast_labels_are_not_part_of_the_title(self):
         matcher = Matcher([movie()])
         for title in ("Cinéma : Le Cinéma des étoiles", "Le Cinéma des étoiles (2001) (VF)", "Le Cinéma des étoiles (version restaurée)"):
