@@ -39,6 +39,8 @@ class Programme:
     repeat_year: int | None = None
     repeat_directors: tuple[str, ...] = ()
     animated: bool = False
+    duration: timedelta | None = None
+    repeat_by_duration: bool = False
 
 
 @dataclass(frozen=True)
@@ -124,18 +126,35 @@ def _genre_only(element: ET.Element) -> bool:
     return is_animation(element) or any(re.fullmatch(r"(?:comedie(?: dramatique| romantique| policiere| musicale| sentimentale)?|drame|western|thriller|film noir|science fiction|fantastique|horreur|epouvante|action|aventure|policier|romance)", c) for c in categories)
 
 
+def _duration(node: ET.Element, stamp: datetime) -> timedelta | None:
+    try:
+        return xmltv_datetime(node.get("stop", "")) - stamp
+    except ValueError:
+        return None
+
+
 def _repeat_hints(movies: list[Programme], repeats: dict) -> list[Programme]:
     enriched = []
     for movie in movies:
         if not (movie.year or movie.provider_ids or movie.directors) and movie.description:
             hints = set()
-            for year, directors, description in repeats.get((movie.channel_id, normalize(movie.title)), ()):
+            rows = repeats.get((movie.channel_id, normalize(movie.title)), ())
+            for year, directors, description, _, _ in rows:
                 score, shared = plot_similarity(movie.description, description)
                 if score >= 0.45 and shared >= 5:
                     hints.add((year, directors))
             if len(hints) == 1:
                 year, directors = hints.pop()
                 movie = replace(movie, repeat_year=year, repeat_directors=directors)
+            elif not hints and movie.duration and movie.duration >= timedelta(minutes=60):
+                # Require two different days, one exact runtime and no competing
+                # work on this channel. Matcher still verifies year and director.
+                identities = {(y, d) for y, d, _, _, _ in rows}
+                days = {day for _, _, _, day, length in rows
+                        if length and abs(length - movie.duration) <= timedelta(minutes=1)}
+                if len(identities) == 1 and len(days) >= 2 and any(row[-1] == movie.duration for row in rows):
+                    year, directors = identities.pop()
+                    movie = replace(movie, repeat_year=year, repeat_directors=directors, repeat_by_duration=True)
         enriched.append(movie)
     return enriched
 
@@ -191,7 +210,7 @@ def parse_guide(path: Path, config: Config, start: datetime, end: datetime) -> G
                                     year = int(year_text[:4]) if re.match(r"(?:18|19|20)\d{2}", year_text) else title_year(french)
                                     description = next((d.text.strip() for d in node.findall("desc") if (d.get("lang") or "fr").startswith("fr") and d.text), node.findtext("desc") or "")
                                     directors = tuple(d.text.strip() for d in node.findall("credits/director") if d.text and d.text.strip())
-                                    movies.append(Programme(french, titles, channel_id, channels.get(channel_id, channel_id), stamp, year, _provider_ids(node), description, directors, _genre_only(node), animated=animated))
+                                    movies.append(Programme(french, titles, channel_id, channels.get(channel_id, channel_id), stamp, year, _provider_ids(node), description, directors, _genre_only(node), animated=animated, duration=_duration(node, stamp)))
                             elif node.find("credits/director") is not None and _is_movie(node, config.include_tv_movies):
                                 date = (node.findtext("date") or "").strip()
                                 directors = tuple(sorted({normalize(d.text) for d in node.findall("credits/director")
@@ -202,7 +221,7 @@ def parse_guide(path: Path, config: Config, start: datetime, end: datetime) -> G
                                     for title in node.findall("title"):
                                         if title.text and (title.get("lang") or "fr").startswith("fr"):
                                             key = channel_id, normalize(title.text)
-                                            repeats.setdefault(key, []).append((int(date[:4]), directors, description))
+                                            repeats.setdefault(key, []).append((int(date[:4]), directors, description, stamp.date(), _duration(node, stamp)))
                     root.remove(node)
     except (ET.ParseError, OSError, StopIteration) as error:
         raise ExtensionError(f"Guide XMLTV illisible : {error}") from None

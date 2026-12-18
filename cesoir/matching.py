@@ -117,7 +117,8 @@ class Matcher:
                 if (movie.get("ProductionYear") == programme.repeat_year
                         and self.directors(movie).intersection(programme.repeat_directors)):
                     candidates.add(mid)
-        match, _ = self._pick(candidates, programme, "rediffusion + synopsis + année + réalisateur")
+        evidence = "durée" if programme.repeat_by_duration else "synopsis"
+        match, _ = self._pick(candidates, programme, f"rediffusion + {evidence} + année + réalisateur")
         return match
 
     def match(self, programme: Programme) -> tuple[Match | None, str]:

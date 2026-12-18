@@ -64,6 +64,36 @@ class RecognitionTests(unittest.TestCase):
         self.assertIsNone(Matcher([dict(self.film,People=[])]).match_repeat(self.repeat()))
         self.assertIsNone(Matcher([dict(self.film,Name="Twisters")]).match_repeat(self.repeat()))
 
+    def test_duration_requires_two_days_and_consistent_identity(self):
+        self.repeat(plot="Autre synopsis")
+        path = self.cfg.data_dir / "test.xml"
+        xml = path.read_text(encoding="utf8").replace('211000 +0100"', '211000 +0100" stop="20261028234000 +0100"')
+        xml = xml.replace('20261025211000 +0100" stop="20261028', '20261025211000 +0100" stop="20261025')
+        other = xml[xml.index("<programme"):xml.index("</programme>")+12]
+        def parse(extra):
+            path.write_text(xml.replace("</tv>", extra + "</tv>"), encoding="utf8")
+            return parse_guide(path, self.cfg, *evening_window(NOW, self.cfg)).movies[0]
+        second = other.replace("20261028", "20261029")
+        for extra in ("", other, second.replace("1996", "1989"), second.replace("234000", "235000")):
+            self.assertIsNone(parse(extra).repeat_year)
+        tv = parse(second)
+        self.assertTrue(tv.repeat_by_duration)
+        self.assertIsNotNone(Matcher([self.film]).match_repeat(tv))
+        self.assertIsNone(Matcher([dict(self.film, People=[])]).match_repeat(tv))
+
+    @patch("cesoir.tmdb.search")
+    def test_exact_genre_tmdb_requires_unique_identity(self, search):
+        rows = self.client.search_movie.return_value
+        self.client.search_movie.return_value = []
+        search.return_value = [rows[0]]
+        tv = replace(self.tv, genre_only=True)
+        self.assertIsNotNone(self.lookup().match(tv)[0])
+        self.assertIsNone(self.lookup().match(self.tv)[0])
+        lookup = self.lookup()
+        lookup.entries.clear()
+        search.return_value = rows
+        self.assertIsNone(lookup.match(tv)[0])
+
     def test_explicit_decisions_take_priority(self):
         tv = self.repeat()
         other = movie(B,"Twister",1989,ProviderIds={"Tmdb":"99"})

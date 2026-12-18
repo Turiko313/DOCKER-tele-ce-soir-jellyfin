@@ -238,6 +238,16 @@ class MetadataLookup:
                 for row in extra
             )
             evidence = programme.year or candidate.method.startswith(("titre + synopsis", "titre + réalisateur"))
+            # A single exact result across all sources can confirm a genre-only
+            # listing even when the TV synopsis has been rewritten.
+            if (not evidence and programme.genre_only and not truncated and len(extra) < 20
+                    and candidate.method == "métadonnées Jellyfin + identifiant"):
+                title = normalize(programme.title)
+                evidence = bool(title and title == normalize(candidate.movie["Name"]) and any(
+                    row["ProviderIds"].get("tmdb") == local and normalize(row["Name"]) == title
+                    and row["ProductionYear"] == candidate.movie.get("ProductionYear")
+                    and self._local_evidence(row) for row in extra
+                ))
             if confirmed and evidence:
                 return replace(candidate, method=candidate.method + " + TMDb"), ""
         return None, reason
