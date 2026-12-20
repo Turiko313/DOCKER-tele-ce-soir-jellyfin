@@ -94,6 +94,25 @@ class RecognitionTests(unittest.TestCase):
         search.return_value = rows
         self.assertIsNone(lookup.match(tv)[0])
 
+    @patch("cesoir.tmdb.search")
+    def test_multi_provider_page_needs_unique_exact_confirmation(self, search):
+        film, remake = self.client.search_movie.return_value
+        noise = [dict(film, Name=f"Different {i}", ProviderIds={"Tmdb": str(100+i)}) for i in range(21)]
+        tv = replace(self.tv, genre_only=True, description="")
+        for hits, extra, expected in (
+            ([film] + noise, [film], True),
+            ([film, remake] + noise, [film], False),
+            ([film] + noise, [film, remake], False),
+            ([film] + noise, [film] + noise, False),
+            (noise, [film], False),
+            ([film] + noise, [dict(film, ProductionYear=1989)], False),
+        ):
+            lookup = self.lookup()
+            lookup.entries.clear()
+            self.client.search_movie.return_value = hits
+            search.return_value = extra
+            self.assertEqual(bool(lookup.match(tv)[0]), expected)
+
     def test_explicit_decisions_take_priority(self):
         tv = self.repeat()
         other = movie(B,"Twister",1989,ProviderIds={"Tmdb":"99"})

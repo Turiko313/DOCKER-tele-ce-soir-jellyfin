@@ -1,5 +1,10 @@
 # Historique des versions
 
+## 1.5.1 — 2026-12-20
+
+- Une recherche Jellyfin avec de nombreux résultats peut désormais retenir un film sans année dans le guide lorsque Jellyfin et TMDb confirment une seule œuvre par son titre, son année et ses identifiants. Les homonymes restent exclus en cas de doute.
+- Amélioration de la reconnaissance des rediffusions grâce à la durée, à l’année et au réalisateur.
+
 ## 1.5.0 — 2026-12-13
 
 - Reconnaissance des films et séries d’animation, y compris les épisodes numérotés dans le titre. L’option `INCLUDE_CARTOONS` est activée par défaut et les épisodes nécessitent aussi `INCLUDE_SERIES=true`.

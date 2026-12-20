@@ -134,12 +134,12 @@ ghcr.io/turiko313/docker-tele-ce-soir-jellyfin:latest
 | Étiquette | Contenu |
 | --- | --- |
 | `latest` | Dernière version stable publiée. |
-| `1.5.0` | Version précise, à utiliser pour figer une installation. |
+| `1.5.1` | Version précise, à utiliser pour figer une installation. |
 | `1.2`, `1` | Dernière version publiée dans cette branche de versions. |
 | `edge` | Dernier commit de `main` ayant passé les tests. |
 | `sha-…` | Image associée à un commit précis. |
 
-Pour figer une version, indique par exemple `CESOIR_VERSION=1.5.0` dans `.env`. Pour appliquer une nouvelle image :
+Pour figer une version, indique par exemple `CESOIR_VERSION=1.5.1` dans `.env`. Pour appliquer une nouvelle image :
 
 ```sh
 docker compose pull

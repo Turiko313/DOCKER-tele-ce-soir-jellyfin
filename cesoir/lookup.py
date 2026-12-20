@@ -230,6 +230,21 @@ class MetadataLookup:
         if not extra:
             return None, reason
         candidate, _ = self._select(results + extra, programme, truncated or len(extra) >= 20)
+        # Jellyfin can aggregate several providers and exceed one TMDb page.
+        # Retry only for one exact work across the union, with a matching
+        # Jellyfin search hit and a separate, short TMDb response.
+        if (not candidate and truncated and len(extra) < 20 and programme.genre_only
+                and not programme.year and len(titles) == 1):
+            unique, _ = self._select(results + extra, programme, False)
+            if unique and unique.method == "métadonnées Jellyfin + identifiant":
+                year = unique.movie.get("ProductionYear")
+                if year and any(
+                    normalize(row["Name"]) == normalize(programme.title)
+                    and row["ProductionYear"] == year
+                    and any(m["Id"] == unique.movie["Id"] for m in self._local_evidence(row))
+                    for row in results
+                ):
+                    candidate = unique
         if candidate:
             local = provider_ids(candidate.movie).get("tmdb")
             # A stale provider ID on a different edition must not win on its own.
@@ -240,7 +255,7 @@ class MetadataLookup:
             evidence = programme.year or candidate.method.startswith(("titre + synopsis", "titre + réalisateur"))
             # A single exact result across all sources can confirm a genre-only
             # listing even when the TV synopsis has been rewritten.
-            if (not evidence and programme.genre_only and not truncated and len(extra) < 20
+            if (not evidence and programme.genre_only and len(extra) < 20
                     and candidate.method == "métadonnées Jellyfin + identifiant"):
                 title = normalize(programme.title)
                 evidence = bool(title and title == normalize(candidate.movie["Name"]) and any(
