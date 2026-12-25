@@ -80,10 +80,12 @@ class Matcher:
     def _pick(self, candidates: set[str], programme: Programme, method: str) -> tuple[Match | None, str]:
         if not candidates:
             return None, "absent"
-        if method != "identifiant":
+        if method != "identifiant" or programme.youth_only:
             year = programme.year or title_year(programme.title)
             if year:
                 exact_year = {i for i in candidates if self.movies[i].get("ProductionYear") == year}
+                if programme.youth_only and not exact_year:
+                    return None, "année non confirmée"
                 candidates = exact_year or {i for i in candidates if not self.movies[i].get("ProductionYear")}
                 if not candidates:
                     return None, "année différente"
@@ -94,6 +96,8 @@ class Matcher:
         if programme.directors:
             directors = {normalize(d) for d in programme.directors}
             verified = {i for i in candidates if self.directors(self.movies[i]) & directors}
+            if programme.youth_only and not verified:
+                return None, "réalisateur non confirmé"
             candidates = verified or {i for i in candidates if not self.directors(self.movies[i])}
             if not candidates:
                 return None, "réalisateur différent"

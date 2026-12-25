@@ -41,6 +41,7 @@ class Programme:
     animated: bool = False
     duration: timedelta | None = None
     repeat_by_duration: bool = False
+    youth_only: bool = False
 
 
 @dataclass(frozen=True)
@@ -133,6 +134,21 @@ def _duration(node: ET.Element, stamp: datetime) -> timedelta | None:
         return None
 
 
+def _youth_feature(node: ET.Element, stamp: datetime) -> bool:
+    # Some guides label a feature simply "Jeunesse". This also covers
+    # children's shows, so require a long slot and verifiable film credits.
+    if {normalize(c.text or "") for c in node.findall("category")} != {"jeunesse"}:
+        return False
+    if node.find("episode-num") is not None or node.find("sub-title") is not None:
+        return False
+    if any(re.search(r"\bS\d+\s*E\d+\b", t.text or "", re.I) for t in node.findall("title")):
+        return False
+    duration = _duration(node, stamp)
+    return bool(duration and duration >= timedelta(minutes=60)
+                and re.match(r"(?:18|19|20)\d{2}", node.findtext("date") or "")
+                and any(normalize(d.text or "") for d in node.findall("credits/director")))
+
+
 def _repeat_hints(movies: list[Programme], repeats: dict) -> list[Programme]:
     enriched = []
     for movie in movies:
@@ -201,16 +217,22 @@ def parse_guide(path: Path, config: Config, start: datetime, end: datetime) -> G
                                     root.remove(node)
                                     continue
                                 episode = parse_episode(node, stamp, channel_id, channels.get(channel_id, channel_id))
+                                youth_only = _youth_feature(node, stamp)
                                 if episode:
                                     if config.include_series:
                                         episodes.append(episode)
-                                elif _is_movie(node, config.include_tv_movies):
+                                elif youth_only or _is_movie(node, config.include_tv_movies):
                                     french = next((t.text.strip() for t in node.findall("title") if (t.get("lang") or "").startswith("fr") and t.text and t.text.strip()), titles[0])
                                     year_text = node.findtext("date") or ""
                                     year = int(year_text[:4]) if re.match(r"(?:18|19|20)\d{2}", year_text) else title_year(french)
                                     description = next((d.text.strip() for d in node.findall("desc") if (d.get("lang") or "fr").startswith("fr") and d.text), node.findtext("desc") or "")
                                     directors = tuple(d.text.strip() for d in node.findall("credits/director") if d.text and d.text.strip())
-                                    movies.append(Programme(french, titles, channel_id, channels.get(channel_id, channel_id), stamp, year, _provider_ids(node), description, directors, _genre_only(node), animated=animated, duration=_duration(node, stamp)))
+                                    movies.append(Programme(
+                                        french, titles, channel_id, channels.get(channel_id, channel_id),
+                                        stamp, year, _provider_ids(node), description, directors,
+                                        youth_only or _genre_only(node), animated=animated,
+                                        duration=_duration(node, stamp), youth_only=youth_only,
+                                    ))
                             elif node.find("credits/director") is not None and _is_movie(node, config.include_tv_movies):
                                 date = (node.findtext("date") or "").strip()
                                 directors = tuple(sorted({normalize(d.text) for d in node.findall("credits/director")

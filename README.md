@@ -134,12 +134,12 @@ ghcr.io/turiko313/docker-tele-ce-soir-jellyfin:latest
 | Étiquette | Contenu |
 | --- | --- |
 | `latest` | Dernière version stable publiée. |
-| `1.5.1` | Version précise, à utiliser pour figer une installation. |
+| `1.5.2` | Version précise, à utiliser pour figer une installation. |
 | `1.2`, `1` | Dernière version publiée dans cette branche de versions. |
 | `edge` | Dernier commit de `main` ayant passé les tests. |
 | `sha-…` | Image associée à un commit précis. |
 
-Pour figer une version, indique par exemple `CESOIR_VERSION=1.5.1` dans `.env`. Pour appliquer une nouvelle image :
+Pour figer une version, indique par exemple `CESOIR_VERSION=1.5.2` dans `.env`. Pour appliquer une nouvelle image :
 
 ```sh
 docker compose pull
@@ -179,6 +179,8 @@ Exemple de sélection de chaînes :
 Consulte la [liste des chaînes du guide TNT](https://xmltvfr.fr/channels.php?guide=tnt) pour les identifiants. Le guide peut aussi inclure des chaînes payantes ; sélectionne celles qui t'intéressent. Limites de téléchargement : 24 Mio compressés et 128 Mio décompressés. Le fournisseur reste un service tiers dont la disponibilité et la qualité des données peuvent varier.
 
 ### Retrouver les traductions et corriger un titre non reconnu
+
+Un programme classé uniquement « Jeunesse » peut correspondre à un film si le créneau dure au moins 60 minutes et ne comporte ni sous-titre ni numéro d’épisode. Le guide doit fournir une année et un réalisateur. En mode automatique, l’application exige une correspondance locale avec la même année et au moins un réalisateur commun. Elle écarte les titres approximatifs et ne lance aucune recherche externe pour ces créneaux.
 
 La reconnaissance combine plusieurs niveaux de preuves :
 

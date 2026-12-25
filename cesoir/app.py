@@ -23,6 +23,9 @@ LOG = logging.getLogger(__name__)
 
 def resolve_programme(programme: Programme, matcher: Matcher, lookup: MetadataLookup | None, approximate_matching: bool = True) -> tuple[Match | None, str]:
     match, reason = matcher.match(programme)
+    if programme.youth_only:
+        # Never promote a generic youth listing through a fuzzy or remote hit.
+        return match, reason
     if reason in {"correspondances manuelles contradictoires", "identifiants différents", "réalisateur différent"}:
         return match, reason
     if programme.repeat_year and not (programme.year or programme.provider_ids or programme.directors):

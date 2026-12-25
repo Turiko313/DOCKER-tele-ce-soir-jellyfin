@@ -16,7 +16,7 @@ from urllib.parse import parse_qs, urlsplit
 import xml.etree.ElementTree as ET
 import zipfile
 
-from cesoir.app import main, run_once
+from cesoir.app import main, resolve_programme, run_once
 from cesoir.config import Config, ExtensionError, atomic_json, evening_window
 from cesoir.guide import GuideCache, Programme, normalize, parse_guide, xmltv_datetime
 from cesoir.jellyfin import Jellyfin
@@ -97,6 +97,43 @@ class GuideTests(unittest.TestCase):
         self.assertEqual(len(self.parse(guide_xml(extra='<episode-num system="xmltv_ns">1.2.</episode-num>')).movies), 0)
         self.cfg = replace(self.cfg, include_tv_movies=False)
         self.assertEqual(len(self.parse(guide_xml(category="Téléfilm")).movies), 0)
+
+    def test_youth_feature_requires_confirmed_local_year_and_director(self):
+        xml = guide_xml(category="Jeunesse", extra="<credits><director>Éva Roy</director></credits>")
+        feature, = self.parse(xml).movies
+        director = [{"Name": "Eva Roy", "Type": "Director"}]
+        lookup = Mock()
+        match, _ = resolve_programme(feature, Matcher([movie(People=director)]), lookup)
+        self.assertEqual(match.movie["Id"], A)
+        for other in (movie(), movie(year=None, People=director), movie(year=2002, People=director),
+                      movie(People=[{"Name": "Eva Roy", "Type": "Actor"}]),
+                      movie(People=[{"Name": "Jean Brun", "Type": "Director"}]),
+                      movie(title="Le Cinéma des étoile", People=director)):
+            with self.subTest(other=other):
+                self.assertIsNone(resolve_programme(feature, Matcher([other]), lookup)[0])
+        lookup.match.assert_not_called()
+
+    def test_youth_feature_id_cannot_override_conflicting_credits(self):
+        xml = guide_xml(category="Jeunesse", extra=(
+            '<credits><director>Éva Roy</director></credits><uniqueid system="tmdb">42</uniqueid>'))
+        feature, = self.parse(xml.replace(b"231000", b"221000")).movies
+        director = [{"Name": "Eva Roy", "Type": "Director"}]
+        for year, people in ((2002, director), (2001, [])):
+            matcher = Matcher([movie(year=year, People=people, ProviderIds={"Tmdb": "42"})])
+            self.assertIsNone(resolve_programme(feature, matcher, None)[0])
+
+    def test_youth_category_does_not_turn_other_shows_into_films(self):
+        xml = guide_xml(category="Jeunesse", extra="<credits><director>Éva Roy</director></credits>")
+        for other in (guide_xml(category="Jeunesse"), xml.replace(b"<date>2001</date>", b""),
+                      xml.replace(b"231000", b"220900"), xml.replace(b' stop="20261025231000 +0100"', b""),
+                      xml.replace(b"Jeunesse", b"Magazine jeunesse"),
+                      xml.replace(b"Jeunesse", b"Jeunesse</category><category>Jeu"),
+                      xml.replace(b"</title>", b" S02E03</title>"),
+                      xml.replace(b"</title>", b"</title><sub-title>Partie 2</sub-title>"),
+                      xml.replace(b"</title>", b"</title><episode-num>3</episode-num>")):
+            with self.subTest(xml=other):
+                self.assertFalse(self.parse(other).movies)
+        self.assertEqual(len(self.parse(guide_xml(category="Films jeunesse")).movies), 1)
 
     def test_empty_valid_evening_is_distinct_from_missing_guide(self):
         guide = self.parse(guide_xml(category="Série"))

@@ -1,5 +1,9 @@
 # Historique des versions
 
+## 1.5.2 — 2026-12-25
+
+- Les longs métrages classés uniquement « Jeunesse » dans le guide peuvent rejoindre la collection si Jellyfin confirme leur année et leur réalisateur. Les émissions courtes et les créneaux portant une indication d’épisode restent exclus de cette règle.
+
 ## 1.5.1 — 2026-12-20
 
 - Une recherche Jellyfin avec de nombreux résultats peut désormais retenir un film sans année dans le guide lorsque Jellyfin et TMDb confirment une seule œuvre par son titre, son année et ses identifiants. Les homonymes restent exclus en cas de doute.
